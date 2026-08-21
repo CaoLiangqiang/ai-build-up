@@ -49,6 +49,12 @@ class RepoState:
     detail: str
 
 
+@dataclass(frozen=True)
+class WorkingTreeChange:
+    code: str
+    path: str
+
+
 def require_string(value: object, field: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ConfigError(f"{field} must be a non-empty string")
@@ -284,6 +290,24 @@ def working_tree_dirty(project: Project) -> bool:
     return result.returncode != 0 or bool(result.stdout.strip())
 
 
+def working_tree_changes(project: Project) -> tuple[WorkingTreeChange, ...]:
+    result = git_capture(
+        project,
+        "-c",
+        "core.quotepath=false",
+        "status",
+        "--porcelain=v1",
+        "--untracked-files=all",
+    )
+    if result.returncode != 0:
+        return ()
+    return tuple(
+        WorkingTreeChange(code=line[:2], path=line[3:])
+        for line in result.stdout.splitlines()
+        if len(line) >= 4
+    )
+
+
 def current_branch(project: Project) -> str | None:
     result = git_capture(project, "symbolic-ref", "--quiet", "--short", "HEAD")
     return result.stdout.strip() if result.returncode == 0 else None
@@ -295,6 +319,20 @@ def commit_exists(project: Project, revision: str) -> bool:
 
 def is_ancestor(project: Project, older: str, newer: str) -> bool:
     return git_capture(project, "merge-base", "--is-ancestor", older, newer).returncode == 0
+
+
+def cached_upstream_counts(project: Project) -> tuple[int, int] | None:
+    remote_revision = f"refs/remotes/origin/{project.branch}"
+    if not commit_exists(project, remote_revision):
+        return None
+    result = git_capture(project, "rev-list", "--left-right", "--count", f"HEAD...{remote_revision}")
+    if result.returncode != 0:
+        return None
+    try:
+        ahead, behind = (int(value) for value in result.stdout.split())
+    except (TypeError, ValueError):
+        return None
+    return ahead, behind
 
 
 def repository_state(project: Project) -> RepoState:
@@ -313,16 +351,16 @@ def repository_state(project: Project) -> RepoState:
         detail = f"branch {branch or 'detached HEAD'}; expected {project.branch}"
         return RepoState("attention", detail)
 
-    remote_revision = f"refs/remotes/origin/{project.branch}"
-    if not commit_exists(project, remote_revision):
-        return RepoState("attention", "upstream state unknown; run update")
-    if is_ancestor(project, "HEAD", remote_revision):
-        if is_ancestor(project, remote_revision, "HEAD"):
-            relation = "synced"
-        else:
-            relation = "behind cached upstream"
-    elif is_ancestor(project, remote_revision, "HEAD"):
+    counts = cached_upstream_counts(project)
+    if counts is None:
+        return RepoState("attention", "upstream state unknown; run refresh")
+    ahead, behind = counts
+    if ahead == 0 and behind == 0:
+        relation = "synced"
+    elif ahead > 0 and behind == 0:
         relation = "ahead of cached upstream"
+    elif ahead == 0 and behind > 0:
+        relation = "behind cached upstream"
     else:
         relation = "diverged from cached upstream"
     if dirty:
@@ -470,17 +508,15 @@ def command_verify(projects: Sequence[Project]) -> int:
     return 1 if failed else 0
 
 
-def update_project(project: Project) -> bool:
+def fetch_project(project: Project) -> bool:
     if not project.path.exists() and not project.path.is_symlink():
-        return clone_project(project)
+        print(f"[MISSING] {project.name}: repository has not been cloned")
+        return False
     if not is_repository(project):
         print(f"[BLOCKED] {project.name}: path is not an independent Git repository")
         return False
     if not remote_matches(project):
         print(f"[BLOCKED] {project.name}: origin does not match the manifest")
-        return False
-    if working_tree_dirty(project):
-        print(f"[BLOCKED] {project.name}: local changes are present")
         return False
     branch = current_branch(project)
     if branch != project.branch:
@@ -497,6 +533,25 @@ def update_project(project: Project) -> bool:
     if not commit_exists(project, remote_revision):
         print(f"[BLOCKED] {project.name}: origin/{project.branch} does not exist")
         return False
+    print(f"[OK]      {project.name}: refreshed origin/{project.branch}")
+    return True
+
+
+def command_refresh(projects: Sequence[Project]) -> int:
+    failed = {project.name for project in projects if not fetch_project(project)}
+    return 1 if failed else 0
+
+
+def update_project(project: Project) -> bool:
+    if not project.path.exists() and not project.path.is_symlink():
+        return clone_project(project)
+    if not fetch_project(project):
+        return False
+    if working_tree_dirty(project):
+        print(f"[BLOCKED] {project.name}: local changes are present; remote state was refreshed")
+        return False
+
+    remote_revision = f"refs/remotes/origin/{project.branch}"
     if is_ancestor(project, "HEAD", remote_revision):
         if is_ancestor(project, remote_revision, "HEAD"):
             print(f"[OK]      {project.name}: already up to date")
@@ -527,6 +582,84 @@ def command_update(projects: Sequence[Project]) -> int:
     return 1 if failed else 0
 
 
+def publish_project(project: Project, message: str) -> bool:
+    if not fetch_project(project):
+        return False
+
+    counts = cached_upstream_counts(project)
+    if counts is None:
+        print(f"[BLOCKED] {project.name}: upstream state is unavailable")
+        return False
+    ahead, behind = counts
+    if behind:
+        relation = "diverged" if ahead else "behind"
+        print(f"[BLOCKED] {project.name}: local branch is {relation}; integrate remote changes first")
+        return False
+
+    dirty = working_tree_dirty(project)
+    commit_message = message.strip()
+    if dirty and not commit_message:
+        print(f"[BLOCKED] {project.name}: a commit message is required for uncommitted changes")
+        return False
+    if len(commit_message) > 500 or "\x00" in commit_message:
+        print(f"[BLOCKED] {project.name}: commit message must be at most 500 characters")
+        return False
+
+    if dirty:
+        if project.check and not run_action(project, "check", project.check):
+            print(f"[BLOCKED] {project.name}: project check failed; nothing was committed")
+            return False
+        print(f"[STAGE]   {project.name}: staging all visible working-tree changes")
+        staged = subprocess.run(("git", "-C", str(project.path), "add", "--all"), check=False)
+        if staged.returncode != 0:
+            print(f"[FAILED]  {project.name}: staging changes failed")
+            return False
+        print(f"[COMMIT]  {project.name}: {commit_message.splitlines()[0]}")
+        committed = subprocess.run(
+            ("git", "-C", str(project.path), "commit", "-m", commit_message),
+            check=False,
+        )
+        if committed.returncode != 0:
+            print(f"[FAILED]  {project.name}: commit failed; staged files were preserved")
+            return False
+
+    counts = cached_upstream_counts(project)
+    if counts == (0, 0):
+        print(f"[OK]      {project.name}: already synchronized with origin/{project.branch}")
+        return True
+    if counts is None or counts[1] != 0:
+        print(f"[BLOCKED] {project.name}: upstream changed before push")
+        return False
+
+    print(f"[PUSH]    {project.name}: publishing {counts[0]} commit(s) to origin/{project.branch}")
+    pushed = subprocess.run(
+        (
+            "git",
+            "-C",
+            str(project.path),
+            "push",
+            "origin",
+            f"HEAD:refs/heads/{project.branch}",
+        ),
+        check=False,
+    )
+    if pushed.returncode != 0:
+        print(f"[FAILED]  {project.name}: push failed; local commits were preserved")
+        return False
+    if not fetch_project(project) or cached_upstream_counts(project) != (0, 0):
+        print(f"[FAILED]  {project.name}: remote verification did not match local HEAD")
+        return False
+    print(f"[OK]      {project.name}: synchronized with origin/{project.branch}")
+    return True
+
+
+def command_publish(projects: Sequence[Project], message: str) -> int:
+    if len(projects) != 1:
+        print("[BLOCKED] publish requires exactly one project")
+        return 1
+    return 0 if publish_project(projects[0], message) else 1
+
+
 def build_parser(default_manifest: Path) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, default=default_manifest, help="manifest path")
@@ -534,9 +667,12 @@ def build_parser(default_manifest: Path) -> argparse.ArgumentParser:
     parser.add_argument("--profile", action="append", dest="profiles", help="select a profile; repeatable")
     parser.add_argument("--all-profiles", action="store_true", help="select all projects supported by this platform")
     subparsers = parser.add_subparsers(dest="command", required=True)
-    for name in ("doctor", "status", "plan", "apply", "update", "verify"):
+    for name in ("doctor", "status", "plan", "apply", "refresh", "update", "verify"):
         subparser = subparsers.add_parser(name)
         subparser.add_argument("projects", nargs="*", help="optional project names")
+    publish_parser = subparsers.add_parser("publish", help="commit all visible changes and safely push one project")
+    publish_parser.add_argument("project", help="project name")
+    publish_parser.add_argument("-m", "--message", default="", help="commit message; required when changes exist")
     web_parser = subparsers.add_parser("web", help="start the local Web control room")
     web_parser.add_argument("--port", type=int, default=4318, help="loopback port (default: 4318)")
     return parser
@@ -555,7 +691,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             from ai_build_up_web import serve_web
 
             return serve_web(manifest.path, platform_name, profiles, args.port)
-        projects = select_projects(manifest, platform_name, profiles, args.projects, args.all_profiles)
+        if args.command == "publish":
+            by_name = {project.name: project for project in manifest.projects}
+            if args.project not in by_name:
+                raise ConfigError(f"unknown projects: {args.project}")
+            project = by_name[args.project]
+            if not project_supports(project, platform_name):
+                raise ConfigError(f"projects do not support {platform_name}: {project.name}")
+            projects = [project]
+        else:
+            projects = select_projects(manifest, platform_name, profiles, args.projects, args.all_profiles)
         if not projects:
             raise ConfigError("no projects selected")
     except ConfigError as exc:
@@ -567,8 +712,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         "status": lambda _manifest, _platform, selected: command_status(selected),
         "plan": lambda _manifest, _platform, selected: command_plan(selected),
         "apply": lambda _manifest, _platform, selected: command_apply(selected),
+        "refresh": lambda _manifest, _platform, selected: command_refresh(selected),
         "update": lambda _manifest, _platform, selected: command_update(selected),
         "verify": lambda _manifest, _platform, selected: command_verify(selected),
+        "publish": lambda _manifest, _platform, selected: command_publish(selected, args.message),
     }
     return commands[args.command](manifest, platform_name, projects)
 

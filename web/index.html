@@ -166,6 +166,59 @@
       </div>
     </main>
 
+    <dialog id="repository-dialog" class="repository-dialog" aria-labelledby="repository-dialog-title">
+      <article class="repository-inspector">
+        <header class="repository-inspector-header">
+          <div>
+            <p class="section-kicker">仓库飞行记录器</p>
+            <h2 id="repository-dialog-title">子仓库状态</h2>
+            <p id="repository-dialog-path" class="repository-dialog-path"></p>
+          </div>
+          <button id="repository-dialog-close" class="icon-button" type="button" aria-label="关闭仓库详情">×</button>
+        </header>
+
+        <section class="repository-telemetry" aria-label="仓库同步指标">
+          <div><span>当前分支</span><strong id="repository-branch">—</strong></div>
+          <div><span>工作树</span><strong id="repository-worktree">—</strong></div>
+          <div><span>本地领先</span><strong id="repository-ahead">—</strong></div>
+          <div><span>远端领先</span><strong id="repository-behind">—</strong></div>
+        </section>
+
+        <div class="repository-inspector-grid">
+          <section class="change-recorder" aria-labelledby="change-recorder-title">
+            <div class="inspector-section-heading">
+              <div>
+                <p class="section-kicker">Working tree</p>
+                <h3 id="change-recorder-title">未提交变更</h3>
+              </div>
+              <button id="repository-diff-button" class="text-button repository-action" type="button">查看原始 diff</button>
+            </div>
+            <ul id="repository-change-list" class="repository-change-list"></ul>
+            <pre id="repository-diff-output" class="repository-diff-output" hidden></pre>
+          </section>
+
+          <section class="sync-console" aria-labelledby="sync-console-title">
+            <p class="section-kicker">Origin / 同步控制</p>
+            <h3 id="sync-console-title">安全同步</h3>
+            <p id="repository-sync-guidance" class="sync-guidance"></p>
+
+            <div class="sync-actions">
+              <button id="repository-refresh-button" class="secondary-button repository-action" type="button">刷新远端状态</button>
+              <button id="repository-pull-button" class="secondary-button repository-action" type="button">安全拉取</button>
+            </div>
+
+            <label class="field publish-message-field">
+              <span>提交说明</span>
+              <input id="repository-commit-message" maxlength="500" placeholder="说明这批本地改动解决了什么">
+              <small>发布时会提交上方列出的全部变更，包括未跟踪文件。</small>
+            </label>
+            <button id="repository-publish-button" class="primary-button repository-action" type="button">提交并推送全部变更</button>
+            <p id="repository-action-message" class="form-message" role="status"></p>
+          </section>
+        </div>
+      </article>
+    </dialog>
+
     <dialog id="confirm-dialog" class="confirm-dialog">
       <form method="dialog">
         <p class="section-kicker">执行前确认</p>

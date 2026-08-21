@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -67,6 +68,70 @@ profiles = ["core"]
             },
         )
         self.assertEqual(payload["path"], "repos/my-skill")
+
+    def test_repository_payload_lists_changes_and_diff(self) -> None:
+        remote = self.root / "existing.git"
+        repository = self.root / "existing"
+        commands = (
+            ["git", "init", "--bare", "--initial-branch=main", str(remote)],
+            ["git", "init", "--initial-branch=main", str(repository)],
+            ["git", "-C", str(repository), "config", "user.name", "Test User"],
+            ["git", "-C", str(repository), "config", "user.email", "test@example.com"],
+        )
+        for command in commands:
+            self.assertEqual(subprocess.run(command, check=False).returncode, 0)
+        tracked = repository / "tracked.txt"
+        tracked.write_text("before\n", encoding="utf-8")
+        self.assertEqual(subprocess.run(["git", "-C", str(repository), "add", "tracked.txt"], check=False).returncode, 0)
+        self.assertEqual(subprocess.run(["git", "-C", str(repository), "commit", "-m", "initial"], check=False).returncode, 0)
+        self.assertEqual(subprocess.run(["git", "-C", str(repository), "remote", "add", "origin", str(remote)], check=False).returncode, 0)
+        self.assertEqual(subprocess.run(["git", "-C", str(repository), "push", "-u", "origin", "main"], check=False).returncode, 0)
+        self.manifest.write_text(
+            self.manifest.read_text(encoding="utf-8").replace(
+                "https://github.com/example/existing.git",
+                str(remote),
+            ),
+            encoding="utf-8",
+        )
+        tracked.write_text("after\n", encoding="utf-8")
+        (repository / "new.txt").write_text("new\n", encoding="utf-8")
+
+        manifest = ai_build_up.load_manifest(self.manifest)
+        project = manifest.projects[0]
+        payload = ai_build_up_web.project_payload(project, manifest, "ubuntu")
+        self.assertTrue(payload["repository"]["available"])
+        self.assertTrue(payload["repository"]["dirty"])
+        self.assertEqual(payload["repository"]["changeCount"], 2)
+        self.assertEqual({change["path"] for change in payload["repository"]["changes"]}, {"tracked.txt", "new.txt"})
+        diff, truncated = ai_build_up_web.repository_diff(project)
+        self.assertFalse(truncated)
+        self.assertIn("+after", diff)
+        self.assertIn("?? new.txt", diff)
+
+        server = ai_build_up_web.create_server(self.manifest, "ubuntu", ("core",), 0)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            publish_request = Request(
+                f"http://127.0.0.1:{server.server_address[1]}/api/publish",
+                data=json.dumps(
+                    {"project": "existing", "message": "feat: synchronize local changes"}
+                ).encode("utf-8"),
+                method="POST",
+                headers={
+                    "Content-Type": "application/json",
+                    "X-AI-Build-Up-Token": server.context.token,
+                },
+            )
+            with self.opener.open(publish_request, timeout=15) as response:
+                published = json.loads(response.read().decode("utf-8"))
+            self.assertTrue(published["ok"], published["output"])
+            self.assertFalse(published["project"]["repository"]["dirty"])
+            self.assertEqual(published["project"]["repository"]["relation"], "synced")
+        finally:
+            server.shutdown()
+            thread.join(timeout=5)
+            server.server_close()
 
     def test_add_project_validates_backs_up_and_updates_manifest(self) -> None:
         project, backup = ai_build_up_web.add_project_to_manifest(
@@ -143,6 +208,7 @@ profiles = ["core"]
                 state = json.loads(response.read().decode("utf-8"))["state"]
             self.assertEqual(state["platform"], "ubuntu")
             self.assertEqual(state["projects"][0]["status"]["kind"], "missing")
+            self.assertFalse(state["projects"][0]["repository"]["available"])
 
             body = json.dumps(
                 {

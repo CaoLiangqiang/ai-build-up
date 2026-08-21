@@ -23,7 +23,8 @@ from urllib.parse import urlparse
 import ai_build_up as core
 
 
-COMMANDS = ("doctor", "status", "plan", "apply", "update", "verify")
+COMMANDS = ("doctor", "status", "plan", "apply", "refresh", "update", "verify")
+MAXIMUM_CHANGES = 200
 NAME_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
 GITHUB_HTTPS_PATTERN = re.compile(
     r"^https?://github\.com/(?P<owner>[A-Za-z0-9][A-Za-z0-9-]*)/(?P<repo>[A-Za-z0-9._-]+?)(?:\.git)?/?$"
@@ -200,6 +201,100 @@ def add_project_to_manifest(path: Path, payload: object) -> tuple[core.Project, 
     return next(project for project in updated.projects if project.name == project_data["name"]), backup_path
 
 
+def repository_payload(project: core.Project) -> dict[str, Any]:
+    available = core.is_repository(project) and core.remote_matches(project)
+    if not available:
+        return {
+            "available": False,
+            "branch": None,
+            "branchMatches": False,
+            "dirty": False,
+            "changeCount": 0,
+            "changes": [],
+            "changesTruncated": False,
+            "ahead": None,
+            "behind": None,
+            "relation": "unavailable",
+        }
+
+    changes = core.working_tree_changes(project)
+    counts = core.cached_upstream_counts(project)
+    if counts is None:
+        ahead = behind = None
+        relation = "unknown"
+    else:
+        ahead, behind = counts
+        if ahead == 0 and behind == 0:
+            relation = "synced"
+        elif ahead > 0 and behind == 0:
+            relation = "ahead"
+        elif ahead == 0 and behind > 0:
+            relation = "behind"
+        else:
+            relation = "diverged"
+
+    branch = core.current_branch(project)
+    return {
+        "available": True,
+        "branch": branch,
+        "branchMatches": branch == project.branch,
+        "dirty": bool(changes),
+        "changeCount": len(changes),
+        "changes": [
+            {
+                "code": change.code,
+                "path": change.path,
+                "staged": change.code != "??" and change.code[0] not in {" ", "?"},
+                "unstaged": change.code == "??" or change.code[1] not in {" ", "?"},
+            }
+            for change in changes[:MAXIMUM_CHANGES]
+        ],
+        "changesTruncated": len(changes) > MAXIMUM_CHANGES,
+        "ahead": ahead,
+        "behind": behind,
+        "relation": relation,
+    }
+
+
+def repository_diff(project: core.Project) -> tuple[str, bool]:
+    if not core.is_repository(project) or not core.remote_matches(project):
+        raise UserInputError("这个项目目前不是可检查的 Git 仓库")
+    result = core.git_capture(
+        project,
+        "--no-pager",
+        "diff",
+        "--no-ext-diff",
+        "--no-color",
+        "--unified=3",
+        "HEAD",
+        "--",
+    )
+    if result.returncode != 0:
+        raise UserInputError("无法读取仓库 diff")
+    untracked = core.git_capture(project, "ls-files", "--others", "--exclude-standard", "-z")
+    untracked_paths = [path for path in untracked.stdout.split("\x00") if path] if untracked.returncode == 0 else []
+    content = result.stdout
+    if untracked_paths:
+        content += "\n--- 未跟踪文件（提交前请单独检查内容）---\n"
+        content += "\n".join(f"?? {path}" for path in untracked_paths) + "\n"
+    if not content.strip():
+        content = "当前没有未提交的内容差异。\n"
+    maximum_length = 250_000
+    truncated = len(content) > maximum_length
+    if truncated:
+        content = content[:maximum_length] + "\n\n[diff 已截断；请在终端检查剩余内容]\n"
+    return content, truncated
+
+
+def find_project(manifest: core.Manifest, name: object) -> core.Project:
+    if not isinstance(name, str) or not name:
+        raise UserInputError("请选择一个项目")
+    try:
+        return next(project for project in manifest.projects if project.name == name)
+    except StopIteration as exc:
+        raise UserInputError(f"未知项目：{name}") from exc
+
+
 def project_payload(project: core.Project, manifest: core.Manifest, platform_name: str) -> dict[str, Any]:
     state = core.repository_state(project)
     return {
@@ -215,6 +310,7 @@ def project_payload(project: core.Project, manifest: core.Manifest, platform_nam
         "hasApply": project.apply is not None,
         "supported": core.project_supports(project, platform_name),
         "status": {"kind": state.kind, "detail": state.detail},
+        "repository": repository_payload(project),
     }
 
 
@@ -336,6 +432,10 @@ class AiBuildUpHandler(BaseHTTPRequestHandler):
             payload = self.read_json()
             if self.path == "/api/run":
                 self.handle_run(payload)
+            elif self.path == "/api/diff":
+                self.handle_diff(payload)
+            elif self.path == "/api/publish":
+                self.handle_publish(payload)
             elif self.path == "/api/projects":
                 self.handle_add_project(payload)
             else:
@@ -346,6 +446,35 @@ class AiBuildUpHandler(BaseHTTPRequestHandler):
             self.send_error_json(f"操作失败：{exc}", HTTPStatus.INTERNAL_SERVER_ERROR)
         finally:
             self.server.context.operation_lock.release()
+
+    def run_manager(self, arguments: list[str]) -> dict[str, Any]:
+        invocation = [
+            sys.executable,
+            "-B",
+            "-u",
+            str(Path(core.__file__).resolve()),
+            "--manifest",
+            str(self.server.context.manifest_path),
+            "--platform",
+            self.server.context.platform_name,
+        ]
+        for profile in self.server.context.profiles:
+            invocation.extend(("--profile", profile))
+        invocation.extend(arguments)
+        try:
+            result = subprocess.run(
+                invocation,
+                cwd=self.server.context.manifest_path.parent,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                check=False,
+                timeout=1800,
+            )
+            return {"ok": result.returncode == 0, "exitCode": result.returncode, "output": result.stdout}
+        except subprocess.TimeoutExpired as exc:
+            output = exc.stdout if isinstance(exc.stdout, str) else ""
+            return {"ok": False, "exitCode": 124, "output": output + "\n操作超过 30 分钟，已停止等待。"}
 
     def handle_run(self, payload: object) -> None:
         if not isinstance(payload, dict):
@@ -358,33 +487,37 @@ class AiBuildUpHandler(BaseHTTPRequestHandler):
             raise UserInputError("项目列表无效")
         if not projects:
             raise UserInputError("请至少选择一个项目")
+        self.send_json(self.run_manager([command, *projects]))
 
-        invocation = [
-            sys.executable,
-            "-u",
-            str(Path(core.__file__).resolve()),
-            "--manifest",
-            str(self.server.context.manifest_path),
-            "--platform",
+    def handle_diff(self, payload: object) -> None:
+        if not isinstance(payload, dict):
+            raise UserInputError("请求内容必须是对象")
+        manifest = core.load_manifest(self.server.context.manifest_path)
+        project = find_project(manifest, payload.get("project"))
+        content, truncated = repository_diff(project)
+        self.send_json({"ok": True, "diff": content, "truncated": truncated})
+
+    def handle_publish(self, payload: object) -> None:
+        if not isinstance(payload, dict):
+            raise UserInputError("请求内容必须是对象")
+        manifest = core.load_manifest(self.server.context.manifest_path)
+        project = find_project(manifest, payload.get("project"))
+        if not core.project_supports(project, self.server.context.platform_name):
+            raise UserInputError("这个项目不适用于当前平台")
+        message = payload.get("message", "")
+        if not isinstance(message, str):
+            raise UserInputError("提交说明必须是文本")
+        if len(core.working_tree_changes(project)) > MAXIMUM_CHANGES:
+            raise UserInputError("变更文件超过 200 个，Web 界面不会在清单未完整展示时发布；请先整理变更")
+        result = self.run_manager(["publish", f"--message={message}", project.name])
+        refreshed_manifest = core.load_manifest(self.server.context.manifest_path)
+        refreshed_project = find_project(refreshed_manifest, project.name)
+        result["project"] = project_payload(
+            refreshed_project,
+            refreshed_manifest,
             self.server.context.platform_name,
-        ]
-        for profile in self.server.context.profiles:
-            invocation.extend(("--profile", profile))
-        invocation.extend((command, *projects))
-        try:
-            result = subprocess.run(
-                invocation,
-                cwd=self.server.context.manifest_path.parent,
-                text=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                check=False,
-                timeout=1800,
-            )
-            self.send_json({"ok": result.returncode == 0, "exitCode": result.returncode, "output": result.stdout})
-        except subprocess.TimeoutExpired as exc:
-            output = exc.stdout if isinstance(exc.stdout, str) else ""
-            self.send_json({"ok": False, "exitCode": 124, "output": output + "\n操作超过 30 分钟，已停止等待。"})
+        )
+        self.send_json(result)
 
     def handle_add_project(self, payload: object) -> None:
         project, backup_path = add_project_to_manifest(self.server.context.manifest_path, payload)

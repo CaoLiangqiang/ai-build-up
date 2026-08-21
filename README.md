@@ -23,6 +23,8 @@ WSL Ubuntu 和原生 Ubuntu 共享 Linux/Ubuntu 能力，但总控工具会保�
 - 项目状态与平台适用性总览。
 - `doctor`、`status`、`plan`、`apply`、`update`、`verify` 全部操作。
 - 按项目选择和写操作二次确认。
+- 子仓库的当前分支、未提交文件以及相对远端的 ahead/behind 状态。
+- 查看原始 diff、刷新远端、安全快进，以及受保护的提交与推送。
 - 原始命令输出与退出码。
 - 通过 GitHub 仓库地址加入独立子仓库。
 - 普通源码仓库与带检查/应用入口的配置仓库两种模式。
@@ -56,6 +58,10 @@ cd "AI Build Up"
 
 - `doctor`、`status`、`plan` 和 `verify` 不修改仓库。
 - `update` 只快进干净、位于预期分支且未分叉的仓库。
+- `refresh` 只执行 `git fetch`，不会修改工作树。
+- `publish` 会先刷新远端；远端领先或分叉时停止，推送始终使用普通 push，绝不强推。
+- `publish` 会提交仓库中全部可见变更，包括未跟踪文件；Web 界面会先展示文件清单和 tracked diff，并要求填写提交说明与二次确认。
+- 单个仓库超过 200 个变更文件时，Web 界面会禁止发布，避免在文件清单未完整展示时误提交。
 - 有本地改动、领先提交、分叉历史、错误远程或错误目标目录时，更新会停止并报告。
 - 工具不会自动执行 `stash`、`reset`、`clean`、强制切换分支或删除目录。
 - `apply` 不会暗中拉取现有仓库；它直接应用当前工作树，因此本地尚未提交的配置改进也可以先被当前电脑使用。
@@ -70,8 +76,10 @@ cd "AI Build Up"
 | `status` | 查看本地修改及相对缓存上游的状态，不访问网络 |
 | `plan` | 展示将克隆、应用和检查的内容 |
 | `apply` | 克隆缺失仓库并调用子项目安装入口 |
+| `refresh` | 刷新远端引用，不修改工作树 |
 | `update` | 获取远程状态并仅执行安全快进 |
 | `verify` | 调用子项目检查入口并汇总结果 |
+| `publish` | 提交一个子仓库的全部可见变更并安全推送 |
 
 可以在命令前覆盖自动识别的平台或选择 Profile：
 
@@ -80,6 +88,8 @@ cd "AI Build Up"
 ./ai-build-up --profile experimental plan
 ./ai-build-up --all-profiles status
 ./ai-build-up status system-prompt
+./ai-build-up refresh bootstrap-wsl-ai-dev
+./ai-build-up publish --message "fix: improve WSL checks" bootstrap-wsl-ai-dev
 ```
 
 ## 添加独立子仓库
@@ -114,6 +124,8 @@ apply = ["bash", "scripts/configure.sh", "--install"]
 ```bash
 python3 -m unittest discover -s tests -v
 python3 -m py_compile ai_build_up.py ai_build_up_web.py
+node --check web/app.js
+sh -n ai-build-up
 ./ai-build-up doctor
 ./ai-build-up plan
 ```
