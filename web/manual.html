@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="AI Build Up Web 控制台使用手册">
+    <title>使用手册 · AI Build Up</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body class="manual-page">
+    <header class="topbar">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span><strong>AI Build Up</strong><small>USER MANUAL</small></span>
+      </a>
+      <a class="manual-link" href="/">返回控制台</a>
+    </header>
+
+    <main class="manual-shell">
+      <nav class="manual-nav" aria-label="手册目录">
+        <strong>使用手册</strong>
+        <a href="#start">启动控制台</a>
+        <a href="#workflow">推荐工作流</a>
+        <a href="#repository-sync">子仓库同步</a>
+        <a href="#add">加入仓库</a>
+        <a href="#status">状态与安全</a>
+        <a href="#sync">同步到其他电脑</a>
+        <a href="#troubleshooting">故障处理</a>
+      </nav>
+
+      <article class="manual-content">
+        <header>
+          <p class="eyebrow">从第一次启动，到多电脑同步</p>
+          <h1>操作不靠记忆，<br>结果始终可查。</h1>
+          <p>Web 控制台直接调用与命令行相同的安全逻辑。它不会自动覆盖本地修改，也不会在“应用配置”时暗中更新已有仓库。</p>
+        </header>
+
+        <section id="start" class="manual-section">
+          <p class="section-kicker">01 / 启动</p>
+          <h2>打开本地控制台</h2>
+          <p>在总控仓库目录运行：</p>
+          <pre><code>cd "AI Build Up"
+./ai-build-up web</code></pre>
+          <p>终端会显示一个类似 <code>http://127.0.0.1:4318</code> 的地址。用浏览器打开即可。服务只监听当前电脑的回环地址，关闭终端或按 <code>Ctrl+C</code> 即停止。</p>
+          <div class="manual-callout">需要 Git 和 Python 3.11 或更高版本。Web 控制台不需要安装 Node.js 或前端依赖。</div>
+        </section>
+
+        <section id="workflow" class="manual-section">
+          <p class="section-kicker">02 / 日常维护</p>
+          <h2>按信号轨顺序操作</h2>
+          <ol>
+            <li><strong>环境检查：</strong>确认平台、Git、清单和目标目录。</li>
+            <li><strong>预览动作：</strong>看清哪些仓库会克隆、哪些配置会应用。</li>
+            <li><strong>应用配置：</strong>克隆缺失仓库并执行项目自己的安装动作。</li>
+            <li><strong>验证结果：</strong>检查配置链接和项目状态。</li>
+          </ol>
+          <p>需要同步远程源码时，单独运行“更新源码”，完成后再运行“应用配置”和“验证结果”。项目卡左侧圆点决定本次操作覆盖哪些项目。</p>
+        </section>
+
+        <section id="repository-sync" class="manual-section">
+          <p class="section-kicker">03 / 子仓库同步</p>
+          <h2>看清本地变化，再决定方向</h2>
+          <p>在项目线路中点击“查看与同步”，可以看到当前分支、未提交文件、本地领先和远端领先的提交数。tracked 文件可以直接查看原始 diff；未跟踪文件会列出路径，提交前应单独检查内容。</p>
+          <ol>
+            <li><strong>刷新远端状态：</strong>只执行 fetch，不修改工作树。</li>
+            <li><strong>安全拉取：</strong>只在工作树干净、本地没有独有提交时快进。</li>
+            <li><strong>提交并推送：</strong>填写提交说明，确认全部可见变更后执行普通 push。</li>
+          </ol>
+          <div class="manual-callout">远端领先、历史分叉或变更文件超过 200 个时，Web 发布会停止。工具不会 stash、reset、rebase 或 force-push。</div>
+        </section>
+
+        <section id="add" class="manual-section">
+          <p class="section-kicker">04 / 扩展</p>
+          <h2>通过 GitHub 地址加入仓库</h2>
+          <ol>
+            <li>粘贴 GitHub 仓库首页地址。</li>
+            <li>确认自动生成的项目标识、<code>repos/&lt;仓库名&gt;</code> 目标目录和默认分支。</li>
+            <li>选择这个项目支持的平台和需要先处理的依赖。</li>
+            <li>普通源码仓库保持“需要应用配置”关闭。</li>
+            <li>Skill、提示词等配置仓库打开该选项，并填写检查与应用命令。</li>
+            <li>点击“保存并加入清单”，再在项目线路中选择它并运行“应用配置”。</li>
+          </ol>
+          <h3>配置命令示例</h3>
+          <pre><code>检查命令：bash scripts/configure-user-skill.sh --check
+应用命令：bash scripts/configure-user-skill.sh --install</code></pre>
+          <p>命令按参数执行，不会作为 shell 字符串解释。子仓库的安装脚本应当支持重复执行、先备份再替换，并用非零退出码报告检查失败。</p>
+        </section>
+
+        <section id="status" class="manual-section">
+          <p class="section-kicker">05 / 判断状态</p>
+          <h2>四种状态意味着什么</h2>
+          <ul>
+            <li><strong>正常：</strong>当前分支与缓存的远程分支一致，且工作树干净。</li>
+            <li><strong>需处理：</strong>存在本地修改、领先/落后提交或分支不匹配。</li>
+            <li><strong>未克隆：</strong>清单已有记录，但本机还没有仓库；运行“应用配置”即可克隆。</li>
+            <li><strong>已阻止：</strong>目标目录或远程地址与清单冲突，需要人工检查。</li>
+          </ul>
+          <div class="manual-callout">“更新源码”不会自动 stash、reset、clean 或覆盖本地修改。遇到脏仓库或分叉历史时，它会停止。</div>
+        </section>
+
+        <section id="sync" class="manual-section">
+          <p class="section-kicker">06 / 多电脑同步</p>
+          <h2>把新增项目带到其他电脑</h2>
+          <p>界面加入仓库后，会修改总控仓库的 <code>projects.toml</code>，并在本地状态目录保存原清单备份。确认运行正常后，把清单变更提交并推送：</p>
+          <pre><code>git switch -c feat/add-my-project
+git add -- projects.toml
+git commit -m "chore: manage my-project"
+git push -u origin feat/add-my-project</code></pre>
+          <p>合并到总控仓库的 <code>main</code> 后，其他电脑先在总控仓库运行 <code>git pull --ff-only</code>，再打开控制台执行“应用配置”。界面里的“更新源码”只更新清单内的子仓库，不更新总控仓库自身。如果子仓库新增了安装脚本，应先发布子仓库，再发布清单。</p>
+        </section>
+
+        <section id="troubleshooting" class="manual-section">
+          <p class="section-kicker">07 / 故障处理</p>
+          <h2>常见问题</h2>
+          <h3>私有仓库无法克隆</h3>
+          <p>先在当前电脑完成 GitHub 身份验证，再重试“应用配置”。工具不会保存 GitHub 令牌。</p>
+          <h3>日志出现 TLS EOF</h3>
+          <p>这通常是当前代理或网络链路问题。不要修改项目历史；先检查网络，再重试“更新源码”。</p>
+          <h3>项目显示“本地修改存在”</h3>
+          <p>这些修改会被保留。“应用配置”可以使用当前工作树，但“更新源码”会停止，直到你提交、还原或自行处理这些修改。</p>
+          <h3>需要回退界面加入的仓库</h3>
+          <p>从 Git 历史恢复 <code>projects.toml</code>，或使用界面返回的备份路径。移除清单项不会自动删除已经克隆的目录。</p>
+        </section>
+      </article>
+    </main>
+  </body>
+</html>

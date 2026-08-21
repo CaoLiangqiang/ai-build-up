@@ -200,6 +200,110 @@ class AiBuildUpTests(unittest.TestCase):
             "new upstream content",
         )
 
+    def test_refresh_updates_remote_state_without_touching_local_changes(self) -> None:
+        remote = self.create_remote("refresh")
+        manifest = self.write_manifest(
+            textwrap.dedent(
+                f"""
+                [[projects]]
+                name = "refresh"
+                url = "{remote}"
+                path = "repos/refresh"
+                platforms = ["all"]
+                profiles = ["core"]
+                """
+            )
+        )
+        self.assertEqual(self.cli(manifest, "ubuntu", "apply").returncode, 0)
+        local_marker = self.root / "repos/refresh/local.txt"
+        local_marker.write_text("keep local", encoding="utf-8")
+
+        seed = self.root / "refresh-seed"
+        (seed / "remote.txt").write_text("remote change", encoding="utf-8")
+        self.assertEqual(run(["git", "-C", str(seed), "add", "remote.txt"]).returncode, 0)
+        self.assertEqual(run(["git", "-C", str(seed), "commit", "-m", "remote change"]).returncode, 0)
+        self.assertEqual(run(["git", "-C", str(seed), "push"]).returncode, 0)
+
+        refreshed = self.cli(manifest, "ubuntu", "refresh", "refresh")
+        self.assertEqual(refreshed.returncode, 0, refreshed.stdout)
+        status = self.cli(manifest, "ubuntu", "status", "refresh")
+        self.assertIn("behind cached upstream; local changes present", status.stdout)
+        self.assertEqual(local_marker.read_text(encoding="utf-8"), "keep local")
+        self.assertFalse((self.root / "repos/refresh/remote.txt").exists())
+
+    def test_publish_commits_all_visible_changes_and_pushes(self) -> None:
+        remote = self.create_remote("publish")
+        manifest = self.write_manifest(
+            textwrap.dedent(
+                f"""
+                [[projects]]
+                name = "publish"
+                url = "{remote}"
+                path = "repos/publish"
+                platforms = ["all"]
+                profiles = ["core"]
+                """
+            )
+        )
+        self.assertEqual(self.cli(manifest, "ubuntu", "apply").returncode, 0)
+        repository = self.root / "repos/publish"
+        self.assertEqual(run(["git", "-C", str(repository), "config", "user.name", "Test User"]).returncode, 0)
+        self.assertEqual(run(["git", "-C", str(repository), "config", "user.email", "test@example.com"]).returncode, 0)
+        (repository / "local.txt").write_text("publish me", encoding="utf-8")
+
+        published = self.cli(
+            manifest,
+            "ubuntu",
+            "publish",
+            "--message",
+            "feat: publish local change",
+            "publish",
+        )
+        self.assertEqual(published.returncode, 0, published.stdout)
+        self.assertIn("synchronized with origin/main", published.stdout)
+        self.assertEqual(run(["git", "-C", str(repository), "status", "--porcelain"]).stdout, "")
+        remote_file = run(["git", f"--git-dir={remote}", "show", "main:local.txt"])
+        self.assertEqual(remote_file.returncode, 0, remote_file.stdout)
+        self.assertEqual(remote_file.stdout, "publish me")
+
+    def test_publish_stops_before_commit_when_remote_is_ahead(self) -> None:
+        remote = self.create_remote("publish-blocked")
+        manifest = self.write_manifest(
+            textwrap.dedent(
+                f"""
+                [[projects]]
+                name = "publish-blocked"
+                url = "{remote}"
+                path = "repos/publish-blocked"
+                platforms = ["all"]
+                profiles = ["core"]
+                """
+            )
+        )
+        self.assertEqual(self.cli(manifest, "ubuntu", "apply").returncode, 0)
+        repository = self.root / "repos/publish-blocked"
+        local_marker = repository / "local.txt"
+        local_marker.write_text("keep local", encoding="utf-8")
+
+        seed = self.root / "publish-blocked-seed"
+        (seed / "remote.txt").write_text("remote change", encoding="utf-8")
+        self.assertEqual(run(["git", "-C", str(seed), "add", "remote.txt"]).returncode, 0)
+        self.assertEqual(run(["git", "-C", str(seed), "commit", "-m", "remote change"]).returncode, 0)
+        self.assertEqual(run(["git", "-C", str(seed), "push"]).returncode, 0)
+
+        published = self.cli(
+            manifest,
+            "ubuntu",
+            "publish",
+            "--message",
+            "feat: keep local change",
+            "publish-blocked",
+        )
+        self.assertEqual(published.returncode, 1, published.stdout)
+        self.assertIn("local branch is behind", published.stdout)
+        self.assertEqual(local_marker.read_text(encoding="utf-8"), "keep local")
+        self.assertIn("?? local.txt", run(["git", "-C", str(repository), "status", "--porcelain"]).stdout)
+
     def test_apply_does_not_overwrite_existing_non_repository(self) -> None:
         remote = self.create_remote("occupied")
         destination = self.root / "repos/occupied"
