@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+
+script_dir=$(CDPATH='' cd "$(dirname "$0")" && pwd -P)
+
+if ! command -v python3 >/dev/null 2>&1; then
+  printf '%s\n' \
+    'Python 3.11 or newer is required.' \
+    'Ubuntu: sudo apt install python3' \
+    'macOS:  brew install python' >&2
+  exit 1
+fi
+
+if ! python3 -c 'import sys, tomllib; raise SystemExit(sys.version_info < (3, 11))' >/dev/null 2>&1; then
+  printf '%s\n' 'Python 3.11 or newer with tomllib is required.' >&2
+  exit 1
+fi
+
+exec python3 -u "$script_dir/ai_build_up.py" "$@"

@@ -1,0 +1,34 @@
+version = 1
+
+[defaults]
+profiles = ["core"]
+
+[[projects]]
+name = "system-prompt"
+url = "https://github.com/CaoLiangqiang/Xiaocao-System-Prompt.git"
+path = "System Prompt"
+branch = "main"
+platforms = ["wsl-ubuntu", "ubuntu", "macos"]
+profiles = ["core"]
+check = ["bash", "scripts/configure-global-links.sh", "--check"]
+apply = ["bash", "scripts/configure-global-links.sh", "--install"]
+
+[[projects]]
+name = "production-release"
+url = "https://github.com/CaoLiangqiang/Xiaocao-Production-Release.git"
+path = "production-release"
+branch = "main"
+platforms = ["wsl-ubuntu", "ubuntu", "macos"]
+profiles = ["core"]
+check = ["bash", "scripts/configure-user-skill.sh", "--check"]
+apply = ["bash", "scripts/configure-user-skill.sh", "--install"]
+
+[[projects]]
+name = "bootstrap-wsl-ai-dev"
+url = "https://github.com/CaoLiangqiang/bootstrap-wsl-ai-dev.git"
+path = "../bootstrap-wsl-ai-dev"
+branch = "main"
+platforms = ["wsl-ubuntu"]
+profiles = ["core"]
+check = ["bash", "scripts/configure-user-skill.sh", "--check"]
+apply = ["bash", "scripts/configure-user-skill.sh", "--install"]
