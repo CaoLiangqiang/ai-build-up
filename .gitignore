@@ -1,6 +1,8 @@
 /*/
 !/.github/
+!/docs/
 !/tests/
+!/web/
 
 __pycache__/
 *.pyc

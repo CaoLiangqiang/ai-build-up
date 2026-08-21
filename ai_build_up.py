@@ -537,6 +537,8 @@ def build_parser(default_manifest: Path) -> argparse.ArgumentParser:
     for name in ("doctor", "status", "plan", "apply", "update", "verify"):
         subparser = subparsers.add_parser(name)
         subparser.add_argument("projects", nargs="*", help="optional project names")
+    web_parser = subparsers.add_parser("web", help="start the local Web control room")
+    web_parser.add_argument("--port", type=int, default=4318, help="loopback port (default: 4318)")
     return parser
 
 
@@ -547,13 +549,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         manifest = load_manifest(args.manifest)
         platform_name = detect_platform() if args.platform == "auto" else args.platform
         profiles = tuple(args.profiles) if args.profiles else manifest.default_profiles
-        projects = select_projects(
-            manifest,
-            platform_name,
-            profiles,
-            args.projects,
-            args.all_profiles,
-        )
+        if args.command == "web":
+            if not 1 <= args.port <= 65535:
+                raise ConfigError("web port must be between 1 and 65535")
+            from ai_build_up_web import serve_web
+
+            return serve_web(manifest.path, platform_name, profiles, args.port)
+        projects = select_projects(manifest, platform_name, profiles, args.projects, args.all_profiles)
         if not projects:
             raise ConfigError("no projects selected")
     except ConfigError as exc:

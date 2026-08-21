@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="api-token" content="__API_TOKEN__">
+    <meta name="description" content="AI Build Up 本地工作环境控制台">
+    <title>AI Build Up · 工作环境控制台</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <a class="skip-link" href="#workspace">跳到工作区</a>
+
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="AI Build Up 首页">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span><strong>AI Build Up</strong><small>LOCAL CONTROL ROOM</small></span>
+      </a>
+      <div class="topbar-actions">
+        <span class="connection-state"><i aria-hidden="true"></i>仅本机</span>
+        <a class="manual-link" href="/manual.html">使用手册 <span aria-hidden="true">↗</span></a>
+      </div>
+    </header>
+
+    <main id="workspace" class="shell">
+      <section class="hero" aria-labelledby="page-title">
+        <div class="hero-copy">
+          <p class="eyebrow">你的工作环境 / 一处维护</p>
+          <h1 id="page-title">让每台电脑，<br>接入同一套工作方式。</h1>
+          <p class="hero-summary">这里直接调用总控项目已经验证过的命令。先看清，再执行；本地改动不会被静默覆盖。</p>
+        </div>
+        <dl class="machine-ticket" aria-label="当前环境">
+          <div><dt>运行平台</dt><dd id="platform-label">正在识别…</dd></div>
+          <div><dt>项目清单</dt><dd id="manifest-label" title="">正在读取…</dd></div>
+          <div><dt>管理状态</dt><dd id="health-label">正在检查…</dd></div>
+        </dl>
+      </section>
+
+      <section class="workflow" aria-labelledby="workflow-title">
+        <div class="section-heading compact-heading">
+          <div>
+            <p class="section-kicker">工作流信号轨</p>
+            <h2 id="workflow-title">选择项目，然后运行</h2>
+          </div>
+          <p id="selection-summary" class="selection-summary">尚未选择项目</p>
+        </div>
+
+        <div class="signal-rail" role="toolbar" aria-label="项目操作">
+          <button type="button" class="rail-action" data-command="doctor">
+            <span class="rail-node" aria-hidden="true"></span>
+            <strong>环境检查</strong><small>doctor</small>
+          </button>
+          <button type="button" class="rail-action" data-command="status">
+            <span class="rail-node" aria-hidden="true"></span>
+            <strong>查看状态</strong><small>status</small>
+          </button>
+          <button type="button" class="rail-action" data-command="plan">
+            <span class="rail-node" aria-hidden="true"></span>
+            <strong>预览动作</strong><small>plan</small>
+          </button>
+          <button type="button" class="rail-action write-action" data-command="apply">
+            <span class="rail-node" aria-hidden="true"></span>
+            <strong>应用配置</strong><small>apply</small>
+          </button>
+          <button type="button" class="rail-action write-action" data-command="update">
+            <span class="rail-node" aria-hidden="true"></span>
+            <strong>更新源码</strong><small>update</small>
+          </button>
+          <button type="button" class="rail-action" data-command="verify">
+            <span class="rail-node" aria-hidden="true"></span>
+            <strong>验证结果</strong><small>verify</small>
+          </button>
+        </div>
+        <p class="workflow-note"><span aria-hidden="true">●</span> “应用配置”和“更新源码”执行前会再次确认。更新只允许安全快进。</p>
+      </section>
+
+      <div class="workspace-grid">
+        <div class="workspace-main">
+          <section class="project-board" aria-labelledby="projects-title">
+            <div class="section-heading">
+              <div>
+                <p class="section-kicker">已接入清单</p>
+                <h2 id="projects-title">项目线路</h2>
+              </div>
+              <label class="select-all-control"><input id="select-all" type="checkbox"> 选择当前平台全部项目</label>
+            </div>
+            <div id="project-list" class="project-list" aria-live="polite">
+              <div class="loading-card">正在读取项目状态…</div>
+            </div>
+          </section>
+
+          <section class="operation-log" aria-labelledby="log-title">
+            <div class="log-header">
+              <div>
+                <p class="section-kicker">真实命令输出</p>
+                <h2 id="log-title">操作记录</h2>
+              </div>
+              <button id="clear-log" class="text-button" type="button">清空显示</button>
+            </div>
+            <pre id="log-output" role="log" aria-live="polite">等待操作。建议第一次使用先运行“环境检查”。</pre>
+          </section>
+        </div>
+
+        <aside class="add-panel" aria-labelledby="add-title">
+          <div class="panel-tab">ADD REPOSITORY</div>
+          <p class="section-kicker">扩展你的工作环境</p>
+          <h2 id="add-title">加入 GitHub 仓库</h2>
+          <p class="panel-intro">保存后只会更新项目清单。是否克隆和应用，由你下一步决定。</p>
+
+          <form id="add-project-form">
+            <label class="field">
+              <span>GitHub 仓库地址</span>
+              <input id="repo-url" name="url" type="url" required autocomplete="url" placeholder="https://github.com/owner/repo">
+              <small>支持公开或已授权的私有仓库。</small>
+            </label>
+
+            <div class="field-pair">
+              <label class="field">
+                <span>项目标识</span>
+                <input id="repo-name" name="name" required pattern="[a-z0-9-]+" placeholder="my-skill">
+              </label>
+              <label class="field">
+                <span>目标目录</span>
+                <input id="repo-path" name="path" required placeholder="repos/my-skill">
+              </label>
+            </div>
+
+            <label class="field narrow-field">
+              <span>默认分支</span>
+              <input id="repo-branch" name="branch" value="main" required>
+            </label>
+
+            <fieldset class="field fieldset">
+              <legend>适用平台</legend>
+              <label><input type="checkbox" name="platform" value="wsl-ubuntu" checked> WSL Ubuntu</label>
+              <label><input type="checkbox" name="platform" value="ubuntu" checked> Ubuntu</label>
+              <label><input type="checkbox" name="platform" value="macos" checked> macOS</label>
+            </fieldset>
+
+            <fieldset class="field fieldset dependency-fieldset">
+              <legend>先处理这些项目 <span>可选</span></legend>
+              <div id="dependency-options" class="dependency-options"><small>暂无可选依赖</small></div>
+            </fieldset>
+
+            <label class="config-toggle">
+              <input id="config-toggle" type="checkbox">
+              <span><strong>这个仓库还需要应用配置</strong><small>例如建立 Skill 或提示词软链接</small></span>
+            </label>
+
+            <div id="config-fields" class="config-fields" hidden>
+              <label class="field">
+                <span>检查命令</span>
+                <input id="check-command" placeholder="bash scripts/configure.sh --check">
+              </label>
+              <label class="field">
+                <span>应用命令</span>
+                <input id="apply-command" placeholder="bash scripts/configure.sh --install">
+              </label>
+              <p>命令会拆成参数执行，不会交给 shell 解释。</p>
+            </div>
+
+            <p id="form-message" class="form-message" role="status"></p>
+            <button id="add-project-button" class="primary-button" type="submit">保存并加入清单</button>
+          </form>
+        </aside>
+      </div>
+    </main>
+
+    <dialog id="confirm-dialog" class="confirm-dialog">
+      <form method="dialog">
+        <p class="section-kicker">执行前确认</p>
+        <h2 id="confirm-title">确认操作</h2>
+        <p id="confirm-copy"></p>
+        <div class="confirm-projects" id="confirm-projects"></div>
+        <div class="dialog-actions">
+          <button class="secondary-button" value="cancel">返回检查</button>
+          <button id="confirm-run" class="primary-button" value="confirm">确认执行</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="/app.js" defer></script>
+  </body>
+</html>

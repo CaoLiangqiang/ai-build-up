@@ -20,5 +20,5 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: python3 -m unittest discover -s tests -v
-      - run: python3 -m py_compile ai_build_up.py
+      - run: python3 -m py_compile ai_build_up.py ai_build_up_web.py
       - run: git diff --check

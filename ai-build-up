@@ -16,4 +16,4 @@ if ! python3 -c 'import sys, tomllib; raise SystemExit(sys.version_info < (3, 11
   exit 1
 fi
 
-exec python3 -u "$script_dir/ai_build_up.py" "$@"
+exec python3 -B -u "$script_dir/ai_build_up.py" "$@"

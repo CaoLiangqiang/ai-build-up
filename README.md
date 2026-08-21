@@ -10,12 +10,31 @@
 
 WSL Ubuntu 和原生 Ubuntu 共享 Linux/Ubuntu 能力，但总控工具会保留运行环境差异，不会在原生 Ubuntu 上执行 WSL 专属项目。
 
+## Web 控制台
+
+推荐通过本地 Web 控制台进行日常操作：
+
+```bash
+./ai-build-up web
+```
+
+浏览器打开终端显示的本地地址，默认是 `http://127.0.0.1:4318`。界面提供：
+
+- 项目状态与平台适用性总览。
+- `doctor`、`status`、`plan`、`apply`、`update`、`verify` 全部操作。
+- 按项目选择和写操作二次确认。
+- 原始命令输出与退出码。
+- 通过 GitHub 仓库地址加入独立子仓库。
+- 普通源码仓库与带检查/应用入口的配置仓库两种模式。
+
+Web 服务固定监听本机回环地址，写请求使用启动时生成的随机令牌。完整说明见[用户操作手册](docs/user-guide.md)，控制台内也可以直接打开手册。
+
 ## 新电脑使用流程
 
 前置条件是 Git 和 Python 3.11 或更高版本。macOS 可以通过 Homebrew 安装 Python：`brew install python`。
 
 ```bash
-git clone <AI-Build-Up-repository-url> "AI Build Up"
+git clone https://github.com/CaoLiangqiang/ai-build-up.git "AI Build Up"
 cd "AI Build Up"
 
 ./ai-build-up doctor
@@ -71,7 +90,7 @@ cd "AI Build Up"
 [[projects]]
 name = "my-skill"
 url = "https://github.com/example/my-skill.git"
-path = "my-skill"
+path = "repos/my-skill"
 branch = "main"
 platforms = ["wsl-ubuntu", "ubuntu", "macos"]
 profiles = ["core"]
@@ -82,19 +101,19 @@ apply = ["bash", "scripts/configure.sh", "--install"]
 
 字段说明：
 
-- `path` 必须是相对 `projects.toml` 的路径，可以使用 `..` 管理同级目录。
+- `path` 必须是相对 `projects.toml` 的路径。约定将子仓库统一放在 `repos/` 下；Web 控制台会自动生成 `repos/<仓库名>`。
 - `platforms` 可使用 `wsl-ubuntu`、`ubuntu`、`macos` 或 `all`。
 - `profiles` 用于区分核心工作环境、实验项目等集合。
 - `depends_on` 是可选依赖；总控工具会先处理依赖并检测循环。
 - `check` 和 `apply` 是可选的参数数组，不是 shell 字符串。没有安装动作的项目仍会被克隆、更新和检查仓库是否存在。
 
-总控仓库忽略根目录下的子目录，因此以后加入的顶层独立仓库不会被父仓库误收录。总控自身需要新增目录时，应在 `.gitignore` 中显式取消忽略。
+总控仓库忽略 `repos/` 等根目录下的子目录，因此其中的独立仓库不会被父仓库误收录。总控自身需要新增目录时，应在 `.gitignore` 中显式取消忽略。
 
 ## 开发验证
 
 ```bash
 python3 -m unittest discover -s tests -v
-python3 -m py_compile ai_build_up.py
+python3 -m py_compile ai_build_up.py ai_build_up_web.py
 ./ai-build-up doctor
 ./ai-build-up plan
 ```
