@@ -69,6 +69,33 @@ profiles = ["core"]
         )
         self.assertEqual(payload["path"], "repos/my-skill")
 
+    def test_state_payload_reports_manager_repository(self) -> None:
+        commands = (
+            ["git", "init", "--initial-branch=main", str(self.root)],
+            ["git", "-C", str(self.root), "config", "user.name", "Test User"],
+            ["git", "-C", str(self.root), "config", "user.email", "test@example.com"],
+            ["git", "-C", str(self.root), "add", "projects.toml"],
+            ["git", "-C", str(self.root), "commit", "-m", "initial"],
+            ["git", "-C", str(self.root), "remote", "add", "origin", "https://github.com/example/manager.git"],
+            ["git", "-C", str(self.root), "update-ref", "refs/remotes/origin/main", "HEAD"],
+            ["git", "-C", str(self.root), "branch", "--set-upstream-to=origin/main", "main"],
+        )
+        for command in commands:
+            self.assertEqual(subprocess.run(command, check=False).returncode, 0)
+
+        state = ai_build_up_web.state_payload(self.manifest, "ubuntu")
+        self.assertEqual(state["workspace"]["name"], "AI Build Up")
+        self.assertEqual(state["workspace"]["status"]["kind"], "ok")
+        self.assertEqual(state["workspace"]["repository"]["branch"], "main")
+        self.assertEqual(state["workspace"]["repository"]["relation"], "synced")
+        self.assertEqual(state["workspace"]["lastCommit"]["subject"], "initial")
+
+        (self.root / "local.txt").write_text("local\n", encoding="utf-8")
+        changed = ai_build_up_web.state_payload(self.manifest, "ubuntu")["workspace"]
+        self.assertEqual(changed["status"]["kind"], "attention")
+        self.assertTrue(changed["repository"]["dirty"])
+        self.assertEqual(changed["repository"]["changeCount"], 1)
+
     def test_repository_payload_lists_changes_and_diff(self) -> None:
         remote = self.root / "existing.git"
         repository = self.root / "existing"
@@ -207,8 +234,27 @@ profiles = ["core"]
             with self.opener.open(f"{base_url}/api/state", timeout=5) as response:
                 state = json.loads(response.read().decode("utf-8"))["state"]
             self.assertEqual(state["platform"], "ubuntu")
+            self.assertEqual(state["workspace"]["name"], "AI Build Up")
             self.assertEqual(state["projects"][0]["status"]["kind"], "missing")
             self.assertFalse(state["projects"][0]["repository"]["available"])
+
+            check_all_request = Request(
+                f"{base_url}/api/check-all",
+                data=b"{}",
+                method="POST",
+                headers={
+                    "Content-Type": "application/json",
+                    "X-AI-Build-Up-Token": server.context.token,
+                },
+            )
+            with self.opener.open(check_all_request, timeout=15) as response:
+                checked = json.loads(response.read().decode("utf-8"))
+            self.assertFalse(checked["ok"])
+            self.assertEqual([item["command"] for item in checked["checks"]], ["doctor", "status", "verify"])
+            self.assertIn("AI Build Up 主仓库", checked["output"])
+            self.assertIn("环境检查", checked["output"])
+            self.assertIn("仓库状态", checked["output"])
+            self.assertIn("配置验证", checked["output"])
 
             body = json.dumps(
                 {

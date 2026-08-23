@@ -1,16 +1,20 @@
 const apiToken = document.querySelector('meta[name="api-token"]').content;
+const workspaceRepository = document.querySelector('#workspace-repository');
 const projectList = document.querySelector('#project-list');
 const platformLabel = document.querySelector('#platform-label');
 const manifestLabel = document.querySelector('#manifest-label');
 const healthLabel = document.querySelector('#health-label');
 const selectionSummary = document.querySelector('#selection-summary');
 const selectAll = document.querySelector('#select-all');
+const projectCount = document.querySelector('#project-count');
 const logOutput = document.querySelector('#log-output');
+const operationLog = document.querySelector('#operation-log');
 const addForm = document.querySelector('#add-project-form');
 const formMessage = document.querySelector('#form-message');
 const configToggle = document.querySelector('#config-toggle');
 const configFields = document.querySelector('#config-fields');
 const dependencyOptions = document.querySelector('#dependency-options');
+const addProjectDialog = document.querySelector('#add-project-dialog');
 const confirmDialog = document.querySelector('#confirm-dialog');
 const repositoryDialog = document.querySelector('#repository-dialog');
 const repositoryChangeList = document.querySelector('#repository-change-list');
@@ -19,6 +23,7 @@ const repositoryActionMessage = document.querySelector('#repository-action-messa
 const toast = document.querySelector('#toast');
 
 const commandLabels = {
+  'check-all': '全面检查',
   doctor: '环境检查',
   status: '查看状态',
   plan: '预览动作',
@@ -58,7 +63,7 @@ function showToast(message, kind = 'neutral') {
 
 function setBusy(value, command = null) {
   busy = value;
-  document.querySelectorAll('.rail-action, #add-project-button, .repository-action').forEach((button) => {
+  document.querySelectorAll('.rail-action, #open-add-project, #add-project-button, .repository-action').forEach((button) => {
     button.disabled = value;
   });
   document.querySelector('#repository-commit-message').disabled = value;
@@ -100,12 +105,12 @@ function renderDependencies(projects) {
   });
 }
 
-function statusSummary(projects) {
+function statusSummary(workspace, projects) {
   const supported = projects.filter((project) => project.supported);
-  const healthy = supported.filter((project) => project.status.kind === 'ok').length;
-  if (!supported.length) return '当前平台没有项目';
-  if (healthy === supported.length) return `${healthy} 个项目正常`;
-  return `${healthy}/${supported.length} 正常`;
+  const repositories = [workspace, ...supported];
+  const healthy = repositories.filter((repository) => repository.status.kind === 'ok').length;
+  if (healthy === repositories.length) return `${healthy} 个仓库正常`;
+  return `${healthy}/${repositories.length} 正常`;
 }
 
 function updateSelectionSummary() {
@@ -121,6 +126,57 @@ function makeTag(text, className = '') {
   tag.className = `project-tag ${className}`.trim();
   tag.textContent = text;
   return tag;
+}
+
+function renderWorkspace(workspace) {
+  workspaceRepository.replaceChildren();
+
+  const article = document.createElement('article');
+  article.className = `project-card workspace-card status-${workspace.status.kind}`;
+
+  const marker = document.createElement('span');
+  marker.className = 'workspace-root-marker';
+  marker.textContent = 'A';
+  marker.setAttribute('aria-hidden', 'true');
+
+  const identity = document.createElement('div');
+  identity.className = 'project-identity';
+  const title = document.createElement('h3');
+  title.textContent = workspace.name;
+  const path = document.createElement('p');
+  path.textContent = '总控仓库 · 当前工作区';
+  path.title = workspace.absolutePath;
+  identity.append(title, path);
+
+  const repository = workspace.repository;
+  const tags = document.createElement('div');
+  tags.className = 'project-tags';
+  tags.append(makeTag(repository.branch || 'detached HEAD'));
+  tags.append(makeTag('主仓库', 'action-tag'));
+  if (repository.dirty) {
+    tags.append(makeTag(`${repository.changeCount}${repository.changesTruncated ? '+' : ''} 个变更`, 'warning-tag'));
+  }
+  if (repository.ahead > 0) tags.append(makeTag(`↑ ${repository.ahead} 待推送`, 'warning-tag'));
+  if (repository.behind > 0) tags.append(makeTag(`↓ ${repository.behind} 待拉取`, 'warning-tag'));
+
+  const state = document.createElement('div');
+  state.className = 'project-state';
+  const stateLabel = document.createElement('strong');
+  stateLabel.textContent = statusLabels[workspace.status.kind] || workspace.status.kind;
+  const detail = document.createElement('span');
+  detail.textContent = workspace.status.detail;
+  const commit = document.createElement('small');
+  commit.className = 'workspace-commit';
+  if (workspace.lastCommit) {
+    commit.textContent = `${workspace.lastCommit.shortHash} · ${workspace.lastCommit.subject}`;
+    commit.title = `最近提交：${workspace.lastCommit.date}`;
+  } else {
+    commit.textContent = '暂无提交';
+  }
+  state.append(stateLabel, detail, commit);
+
+  article.append(marker, identity, tags, state);
+  workspaceRepository.append(article);
 }
 
 function renderProjects(projects) {
@@ -312,7 +368,9 @@ async function loadState({ preserveSelection = true } = {}) {
   platformLabel.textContent = platformLabels[currentState.platform] || currentState.platform;
   manifestLabel.textContent = currentState.manifestPath;
   manifestLabel.title = currentState.manifestPath;
-  healthLabel.textContent = statusSummary(currentState.projects);
+  healthLabel.textContent = statusSummary(currentState.workspace, currentState.projects);
+  projectCount.textContent = `1 主仓库 · ${currentState.projects.length} 个子项目`;
+  renderWorkspace(currentState.workspace);
   renderProjects(currentState.projects);
   renderDependencies(currentState.projects);
   updateSelectionSummary();
@@ -323,6 +381,7 @@ function selectedNames() {
 }
 
 function appendLog(command, output, exitCode) {
+  operationLog.open = true;
   const timestamp = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date());
   const heading = `[${timestamp}] ${commandLabels[command]} · exit ${exitCode}`;
   logOutput.textContent = `${heading}\n${output.trim() || '(没有输出)'}\n\n${logOutput.textContent}`;
@@ -334,6 +393,7 @@ async function executeCommand(command) {
     showToast('请先选择至少一个适用于当前平台的项目。', 'warning');
     return;
   }
+  operationLog.open = true;
   setBusy(true, command);
   logOutput.textContent = `正在执行 ${commandLabels[command]}…\n\n${logOutput.textContent}`;
   try {
@@ -354,8 +414,37 @@ async function executeCommand(command) {
   }
 }
 
+async function executeFullCheck() {
+  operationLog.open = true;
+  setBusy(true, 'check-all');
+  logOutput.textContent = `正在执行${commandLabels['check-all']}…\n\n${logOutput.textContent}`;
+  try {
+    const result = await request('/api/check-all', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    appendLog('check-all', result.output, result.exitCode);
+    showToast(result.ok ? '全部检查通过。' : '检查完成，有仓库或配置需要处理。', result.ok ? 'success' : 'warning');
+    await loadState();
+  } catch (error) {
+    appendLog('check-all', error.message, 'request-error');
+    showToast(error.message, 'error');
+  } finally {
+    setBusy(false);
+    if (currentState) {
+      renderWorkspace(currentState.workspace);
+      renderProjects(currentState.projects);
+      refreshOpenRepositoryInspector({ preserveMessage: true });
+    }
+  }
+}
+
 function requestCommand(command) {
   if (busy) return;
+  if (command === 'check-all') {
+    executeFullCheck();
+    return;
+  }
   if (!['apply', 'update'].includes(command)) {
     executeCommand(command);
     return;
@@ -527,6 +616,24 @@ document.querySelector('#clear-log').addEventListener('click', () => {
   logOutput.textContent = '显示已清空。新的操作结果会出现在这里。';
 });
 
+document.querySelector('#open-add-project').addEventListener('click', () => {
+  formMessage.textContent = '';
+  formMessage.dataset.kind = 'neutral';
+  addProjectDialog.showModal();
+  document.querySelector('#repo-url').focus();
+});
+
+document.querySelector('#add-project-close').addEventListener('click', () => addProjectDialog.close());
+document.querySelector('#add-project-cancel').addEventListener('click', () => addProjectDialog.close());
+addProjectDialog.addEventListener('close', () => {
+  addForm.reset();
+  document.querySelector('#repo-branch').value = 'main';
+  configFields.hidden = true;
+  document.querySelector('.advanced-fields').open = false;
+  formMessage.textContent = '';
+  formMessage.dataset.kind = 'neutral';
+});
+
 configToggle.addEventListener('change', () => {
   configFields.hidden = !configToggle.checked;
 });
@@ -549,6 +656,7 @@ document.querySelector('#repo-url').addEventListener('blur', deriveRepositoryFie
 addForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (busy) return;
+  deriveRepositoryFields();
   const platforms = [...addForm.querySelectorAll('input[name="platform"]:checked')].map((input) => input.value);
   const dependsOn = [...addForm.querySelectorAll('input[name="dependency"]:checked')].map((input) => input.value);
   const payload = {
@@ -570,11 +678,9 @@ addForm.addEventListener('submit', async (event) => {
     formMessage.textContent = result.message;
     formMessage.dataset.kind = 'success';
     showToast(result.message, 'success');
-    addForm.reset();
-    document.querySelector('#repo-branch').value = 'main';
-    configFields.hidden = true;
     selectedProjects.add(result.project.name);
     await loadState();
+    addProjectDialog.close();
   } catch (error) {
     formMessage.textContent = error.message;
     formMessage.dataset.kind = 'error';
@@ -586,10 +692,15 @@ addForm.addEventListener('submit', async (event) => {
 });
 
 loadState({ preserveSelection: false }).catch((error) => {
+  workspaceRepository.replaceChildren();
   projectList.replaceChildren();
   const errorCard = document.createElement('div');
   errorCard.className = 'error-card';
   errorCard.textContent = `无法读取项目：${error.message}`;
+  const workspaceErrorCard = errorCard.cloneNode(true);
+  workspaceErrorCard.textContent = `无法读取主仓库：${error.message}`;
+  workspaceRepository.append(workspaceErrorCard);
   projectList.append(errorCard);
+  projectCount.textContent = '读取失败';
   healthLabel.textContent = '读取失败';
 });

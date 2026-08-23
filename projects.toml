@@ -32,3 +32,11 @@ platforms = ["wsl-ubuntu"]
 profiles = ["core"]
 check = ["bash", "scripts/configure-user-skill.sh", "--check"]
 apply = ["bash", "scripts/configure-user-skill.sh", "--install"]
+
+[[projects]]
+name = "setup-starship-catppuccin"
+url = "https://github.com/CaoLiangqiang/setup-starship-catppuccin.git"
+path = "repos/setup-starship-catppuccin"
+branch = "main"
+platforms = ["wsl-ubuntu", "ubuntu", "macos"]
+profiles = ["core"]
