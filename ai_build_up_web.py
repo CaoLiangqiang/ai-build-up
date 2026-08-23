@@ -24,6 +24,7 @@ import ai_build_up as core
 
 
 COMMANDS = ("doctor", "status", "plan", "apply", "refresh", "update", "verify")
+FULL_CHECKS = (("doctor", "环境检查"), ("status", "仓库状态"), ("verify", "配置验证"))
 MAXIMUM_CHANGES = 200
 NAME_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
 GITHUB_HTTPS_PATTERN = re.compile(
@@ -256,6 +257,150 @@ def repository_payload(project: core.Project) -> dict[str, Any]:
     }
 
 
+def workspace_payload(manifest: core.Manifest) -> dict[str, Any]:
+    root = manifest.path.parent
+
+    def capture(*arguments: str) -> subprocess.CompletedProcess[str]:
+        return core.run_capture(("git", "-C", str(root), *arguments))
+
+    top_level = capture("rev-parse", "--show-toplevel")
+    try:
+        available = top_level.returncode == 0 and Path(top_level.stdout.strip()).resolve() == root.resolve()
+    except OSError:
+        available = False
+    if not available:
+        return {
+            "name": "AI Build Up",
+            "path": ".",
+            "absolutePath": str(root),
+            "status": {"kind": "blocked", "detail": "总控目录不是独立 Git 仓库"},
+            "repository": {
+                "available": False,
+                "branch": None,
+                "dirty": False,
+                "changeCount": 0,
+                "changes": [],
+                "changesTruncated": False,
+                "ahead": None,
+                "behind": None,
+                "relation": "unavailable",
+                "origin": None,
+                "upstream": None,
+            },
+            "lastCommit": None,
+        }
+
+    branch_result = capture("symbolic-ref", "--quiet", "--short", "HEAD")
+    branch = branch_result.stdout.strip() if branch_result.returncode == 0 else None
+    origin_result = capture("remote", "get-url", "origin")
+    origin = origin_result.stdout.strip() if origin_result.returncode == 0 else None
+    upstream_result = capture("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
+    upstream = upstream_result.stdout.strip() if upstream_result.returncode == 0 else None
+
+    changes_result = capture(
+        "-c",
+        "core.quotepath=false",
+        "status",
+        "--porcelain=v1",
+        "--untracked-files=all",
+    )
+    changes = tuple(
+        core.WorkingTreeChange(code=line[:2], path=line[3:])
+        for line in changes_result.stdout.splitlines()
+        if changes_result.returncode == 0 and len(line) >= 4
+    )
+
+    ahead = behind = None
+    if upstream:
+        counts_result = capture("rev-list", "--left-right", "--count", "HEAD...@{upstream}")
+        if counts_result.returncode == 0:
+            try:
+                ahead, behind = (int(value) for value in counts_result.stdout.split())
+            except (TypeError, ValueError):
+                ahead = behind = None
+    if ahead is None or behind is None:
+        relation = "unknown"
+    elif ahead == 0 and behind == 0:
+        relation = "synced"
+    elif ahead > 0 and behind == 0:
+        relation = "ahead"
+    elif ahead == 0 and behind > 0:
+        relation = "behind"
+    else:
+        relation = "diverged"
+
+    detail_parts: list[str] = []
+    if branch is None:
+        detail_parts.append("当前为 detached HEAD")
+    if changes:
+        detail_parts.append(f"{len(changes)} 个本地变更")
+    relation_details = {
+        "unknown": "上游状态未知",
+        "ahead": f"本地领先 {ahead} 个提交",
+        "behind": f"远端领先 {behind} 个提交",
+        "diverged": "本地与远端已经分叉",
+    }
+    if relation in relation_details:
+        detail_parts.append(relation_details[relation])
+    status_kind = "ok" if not detail_parts else "attention"
+    status_detail = "工作树干净，与缓存上游一致" if not detail_parts else "；".join(detail_parts)
+
+    commit_result = capture("log", "-1", "--format=%h%x00%cI%x00%s")
+    last_commit = None
+    if commit_result.returncode == 0:
+        parts = commit_result.stdout.rstrip("\n").split("\x00", 2)
+        if len(parts) == 3:
+            last_commit = {"shortHash": parts[0], "date": parts[1], "subject": parts[2]}
+
+    return {
+        "name": "AI Build Up",
+        "path": ".",
+        "absolutePath": str(root),
+        "status": {"kind": status_kind, "detail": status_detail},
+        "repository": {
+            "available": True,
+            "branch": branch,
+            "dirty": bool(changes),
+            "changeCount": len(changes),
+            "changes": [
+                {
+                    "code": change.code,
+                    "path": change.path,
+                    "staged": change.code != "??" and change.code[0] not in {" ", "?"},
+                    "unstaged": change.code == "??" or change.code[1] not in {" ", "?"},
+                }
+                for change in changes[:MAXIMUM_CHANGES]
+            ],
+            "changesTruncated": len(changes) > MAXIMUM_CHANGES,
+            "ahead": ahead,
+            "behind": behind,
+            "relation": relation,
+            "origin": origin,
+            "upstream": upstream,
+        },
+        "lastCommit": last_commit,
+    }
+
+
+def workspace_check_output(workspace: dict[str, Any]) -> str:
+    status = workspace["status"]
+    repository = workspace["repository"]
+    label = {"ok": "OK", "attention": "ATTENTION", "blocked": "BLOCKED"}.get(status["kind"], "INFO")
+    lines = [
+        f"[{label:<9}] AI Build Up: {status['detail']}",
+        f"[INFO]    路径: {workspace['absolutePath']}",
+    ]
+    if repository["available"]:
+        lines.append(f"[INFO]    分支: {repository['branch'] or 'detached HEAD'}")
+        lines.append(f"[INFO]    上游: {repository['upstream'] or '未配置'}")
+        if repository["origin"]:
+            lines.append(f"[INFO]    远程: {repository['origin']}")
+    if workspace["lastCommit"]:
+        commit = workspace["lastCommit"]
+        lines.append(f"[INFO]    最近提交: {commit['shortHash']} {commit['subject']}")
+    return "\n".join(lines)
+
+
 def repository_diff(project: core.Project) -> tuple[str, bool]:
     if not core.is_repository(project) or not core.remote_matches(project):
         raise UserInputError("这个项目目前不是可检查的 Git 仓库")
@@ -321,6 +466,7 @@ def state_payload(manifest_path: Path, platform_name: str) -> dict[str, Any]:
         "platform": platform_name,
         "manifestPath": str(manifest.path),
         "defaultProfiles": list(manifest.default_profiles),
+        "workspace": workspace_payload(manifest),
         "projects": projects,
     }
 
@@ -432,6 +578,8 @@ class AiBuildUpHandler(BaseHTTPRequestHandler):
             payload = self.read_json()
             if self.path == "/api/run":
                 self.handle_run(payload)
+            elif self.path == "/api/check-all":
+                self.handle_check_all(payload)
             elif self.path == "/api/diff":
                 self.handle_diff(payload)
             elif self.path == "/api/publish":
@@ -488,6 +636,34 @@ class AiBuildUpHandler(BaseHTTPRequestHandler):
         if not projects:
             raise UserInputError("请至少选择一个项目")
         self.send_json(self.run_manager([command, *projects]))
+
+    def handle_check_all(self, payload: object) -> None:
+        if not isinstance(payload, dict):
+            raise UserInputError("请求内容必须是对象")
+        manifest = core.load_manifest(self.server.context.manifest_path)
+        project_names = [
+            project.name
+            for project in manifest.projects
+            if core.project_supports(project, self.server.context.platform_name)
+        ]
+        workspace = workspace_payload(manifest)
+        sections = [("AI Build Up 主仓库", workspace_check_output(workspace))]
+        checks: list[dict[str, Any]] = []
+        for command, label in FULL_CHECKS:
+            result = self.run_manager([command, *project_names])
+            checks.append({"command": command, "label": label, **result})
+            sections.append((label, result["output"].strip() or "(没有输出)"))
+        ok = workspace["status"]["kind"] == "ok" and all(check["ok"] for check in checks)
+        output = "\n\n".join(f"=== {label} ===\n{content}" for label, content in sections)
+        self.send_json(
+            {
+                "ok": ok,
+                "exitCode": 0 if ok else 1,
+                "output": output,
+                "checks": checks,
+                "state": state_payload(self.server.context.manifest_path, self.server.context.platform_name),
+            }
+        )
 
     def handle_diff(self, payload: object) -> None:
         if not isinstance(payload, dict):
