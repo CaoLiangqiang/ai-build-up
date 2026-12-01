@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="api-token" content="__API_TOKEN__" />
+    <meta name="description" content="AI Build Up 本机 Skill 管理" />
+    <title>Skill 管理 · AI Build Up</title>
+    <link rel="stylesheet" href="/skills.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#skill-workspace">跳到 Skill 工作区</a>
+
+    <header class="skills-topbar">
+      <a class="skills-brand" href="/" aria-label="AI Build Up 首页">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span><strong>AI Build Up</strong><small>LOCAL SKILL CENTRE</small></span>
+      </a>
+      <nav class="skills-nav" aria-label="主导航">
+        <a href="/">工作台</a>
+        <a href="/skills" aria-current="page">技能管理</a>
+        <a href="/manual.html">使用手册</a>
+      </nav>
+      <span class="local-signal"><i aria-hidden="true"></i><span id="skill-host">仅本机</span></span>
+    </header>
+
+    <main id="skill-workspace" class="skill-shell">
+      <section class="skill-intro" aria-labelledby="skills-title">
+        <div class="intro-copy">
+          <h1 id="skills-title">Skill 管理</h1>
+          <p>追踪本机技能的来源和安装位置，手动更新或安排每日维护。</p>
+        </div>
+        <div class="contour-hero" role="img" aria-label="抽象等高线纸面纹理">
+          <img src="/skill-contour.webp" alt="" aria-hidden="true" />
+        </div>
+      </section>
+
+      <section class="overview-strip" aria-label="Skill 概览">
+        <div class="overview-cell">
+          <span>已发现</span><strong id="total-count">—</strong><small>本机对象</small>
+        </div>
+        <div class="overview-cell">
+          <span>可执行</span><strong id="actionable-count">—</strong><small>更新或检查远端</small>
+        </div>
+        <button
+          id="attention-filter"
+          class="overview-cell overview-attention"
+          type="button"
+          aria-pressed="false"
+        >
+          <span>需处理</span><strong id="attention-count">—</strong><small>安装异常或来源待确认</small>
+        </button>
+        <div class="overview-cell schedule-summary">
+          <span>自动计划</span><strong id="schedule-summary">正在读取…</strong
+          ><small id="schedule-detail">仅在你保存后启用</small>
+        </div>
+        <button id="refresh-state" class="quiet-button refresh-button" type="button">刷新盘点</button>
+      </section>
+
+      <nav class="section-jumps" aria-label="页面内导航">
+        <a href="#schedule-title">自动计划</a>
+        <a href="#history-title">最近运行</a>
+      </nav>
+
+      <section id="page-message" class="page-message" hidden role="status" aria-live="polite"></section>
+
+      <section class="skills-layout" aria-label="Skill 目录与详情">
+        <div class="catalogue-column">
+          <div class="catalogue-heading">
+            <div>
+              <h2>技能清单 <span id="visible-count">—</span></h2>
+            </div>
+            <p id="catalogue-context">正在读取本机盘点…</p>
+          </div>
+
+          <form id="filter-form" class="filter-bar" role="search">
+            <label class="search-field">
+              <span class="sr-only">搜索技能</span>
+              <input
+                id="skill-search"
+                type="search"
+                placeholder="搜索名称、来源或别名"
+                autocomplete="off"
+              />
+            </label>
+            <label class="select-field">
+              <span class="sr-only">按类别筛选</span>
+              <select id="kind-filter">
+                <option value="">全部类别</option>
+                <option value="package">安装包</option>
+                <option value="git">Git 技能</option>
+                <option value="research">研究仓库</option>
+                <option value="project">项目技能</option>
+                <option value="local">本地文件</option>
+                <option value="plugin">宿主插件</option>
+              </select>
+            </label>
+            <label class="select-field">
+              <span class="sr-only">按状态筛选</span>
+              <select id="status-filter">
+                <option value="">全部状态</option>
+                <option value="attention">需处理（全部）</option>
+                <option value="ready">已就绪</option>
+                <option value="managed">随项目或宿主管理</option>
+                <option value="drift">存在漂移</option>
+                <option value="unmanaged">未纳管</option>
+                <option value="broken">损坏</option>
+                <option value="missing">缺失</option>
+                <option value="conflict">冲突</option>
+              </select>
+            </label>
+            <button id="clear-filters" class="text-button" type="button" hidden>清除筛选</button>
+          </form>
+
+          <div id="skill-list" class="skill-list" aria-live="polite">
+            <div class="loading-list"><span></span>正在检查 Skill 目录…</div>
+          </div>
+        </div>
+
+        <aside id="skill-detail" class="detail-panel" aria-labelledby="detail-title">
+          <div class="detail-empty">
+            <p class="eyebrow">技能详情</p>
+            <h2 id="detail-title">选择一个技能</h2>
+            <p>查看来源、实际路径和可执行的维护操作。</p>
+          </div>
+        </aside>
+      </section>
+
+      <section class="lower-grid" aria-label="自动计划与运行历史">
+        <section class="schedule-panel" aria-labelledby="schedule-title">
+          <div class="panel-heading">
+            <div>
+              <h2 id="schedule-title">自动维护</h2>
+            </div>
+            <span id="schedule-loaded" class="loaded-mark">正在读取</span>
+          </div>
+          <p class="panel-lead">
+            勾选清单中的可计划对象，再指定每日本机执行时间。保存前不会登记或修改系统计划。
+          </p>
+          <form id="schedule-form" class="schedule-form">
+            <label class="plan-toggle"
+              ><input id="schedule-enabled" type="checkbox" /><span
+                ><strong>启用每天自动维护</strong><small>关闭网页后仍按保存的计划运行</small></span
+              ></label
+            >
+            <label class="time-field"
+              ><span>每天执行时间</span><input id="schedule-time" type="time" value="10:00" required
+            /></label>
+            <div class="schedule-selection">
+              <span>已选择 <strong id="scheduled-count">0</strong> 项</span
+              ><small id="schedule-selection-note">仅列出支持自动维护的对象</small>
+            </div>
+            <p id="schedule-error" class="inline-feedback" role="alert" hidden></p>
+            <button id="save-schedule" class="primary-button" type="submit">保存自动维护</button>
+          </form>
+        </section>
+
+        <section class="history-panel" aria-labelledby="history-title">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">本机记录</p>
+              <h2 id="history-title">最近运行</h2>
+            </div>
+            <span id="history-count" class="history-count">—</span>
+          </div>
+          <div id="history-list" class="history-list" aria-live="polite">
+            <p class="history-empty">正在读取记录…</p>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="/skills.js" defer></script>
+  </body>
+</html>

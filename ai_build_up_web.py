@@ -480,6 +480,11 @@ class WebContext:
         self.token = secrets.token_urlsafe(32)
         self.operation_lock = threading.Lock()
 
+    def skills(self):
+        from skill_runtime import SkillCenter
+
+        return SkillCenter(self.manifest_path)
+
 
 class AiBuildUpServer(ThreadingHTTPServer):
     daemon_threads = True
@@ -533,13 +538,23 @@ class AiBuildUpHandler(BaseHTTPRequestHandler):
                 self.send_error_json(str(exc), HTTPStatus.CONFLICT)
             return
 
+        if parsed.path == "/api/skills":
+            try:
+                self.send_json({"ok": True, "platform": core.detect_platform(), **self.server.context.skills().state()})
+            except (ValueError, RuntimeError, OSError, core.ConfigError) as exc:
+                self.send_error_json(str(exc), HTTPStatus.CONFLICT)
+            return
+
         static_files = {
+            "/skills.css": ("skills.css", "text/css; charset=utf-8"),
+            "/skills.js": ("skills.js", "text/javascript; charset=utf-8"),
+            "/skill-contour.webp": ("skill-contour.webp", "image/webp"),
             "/styles.css": ("styles.css", "text/css; charset=utf-8"),
             "/app.js": ("app.js", "text/javascript; charset=utf-8"),
             "/manual.html": ("manual.html", "text/html; charset=utf-8"),
         }
-        if parsed.path == "/":
-            path = self.server.context.web_root / "index.html"
+        if parsed.path in {"/", "/skills", "/skills/"}:
+            path = self.server.context.web_root / ("index.html" if parsed.path == "/" else "skills.html")
             content = path.read_text(encoding="utf-8").replace("__API_TOKEN__", self.server.context.token).encode("utf-8")
             self.send_content(content, "text/html; charset=utf-8")
             return
@@ -576,7 +591,9 @@ class AiBuildUpHandler(BaseHTTPRequestHandler):
             return
         try:
             payload = self.read_json()
-            if self.path == "/api/run":
+            if self.path in {"/api/skills/run", "/api/skills/enroll", "/api/skills/schedule"}:
+                self.handle_skills(payload)
+            elif self.path == "/api/run":
                 self.handle_run(payload)
             elif self.path == "/api/check-all":
                 self.handle_check_all(payload)
@@ -594,6 +611,24 @@ class AiBuildUpHandler(BaseHTTPRequestHandler):
             self.send_error_json(f"操作失败：{exc}", HTTPStatus.INTERNAL_SERVER_ERROR)
         finally:
             self.server.context.operation_lock.release()
+
+    def handle_skills(self, payload: object) -> None:
+        if not isinstance(payload, dict):
+            raise UserInputError("请求必须是 JSON 对象")
+        try:
+            center = self.server.context.skills()
+            if self.path == "/api/skills/schedule":
+                result = center.save_schedule(payload.get("enabled"), payload.get("time"), payload.get("ids"))
+            else:
+                target = payload.get("id")
+                if not isinstance(target, str) or not target or len(target) > 128:
+                    raise UserInputError("请选择有效的技能")
+                result = center.enroll(target) if self.path.endswith("/enroll") else center.run(target)
+            self.send_json({"ok": True, **result})
+        except ValueError as exc:
+            self.send_error_json(str(exc), HTTPStatus.BAD_REQUEST)
+        except (RuntimeError, OSError) as exc:
+            self.send_error_json(str(exc), HTTPStatus.CONFLICT)
 
     def run_manager(self, arguments: list[str]) -> dict[str, Any]:
         invocation = [
@@ -710,7 +745,8 @@ class AiBuildUpHandler(BaseHTTPRequestHandler):
 
 def create_server(manifest_path: Path, platform_name: str, profiles: tuple[str, ...], port: int = 0) -> AiBuildUpServer:
     web_root = Path(__file__).resolve().with_name("web")
-    required_assets = ("index.html", "styles.css", "app.js", "manual.html")
+    required_assets = ("index.html", "styles.css", "app.js", "manual.html",
+                       "skills.html", "skills.css", "skills.js", "skill-contour.webp")
     missing = [name for name in required_assets if not (web_root / name).is_file()]
     if missing:
         raise core.ConfigError(f"Web assets are missing: {', '.join(missing)}")
