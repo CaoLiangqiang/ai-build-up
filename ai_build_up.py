@@ -16,6 +16,7 @@ from typing import Sequence
 from urllib.parse import urlparse
 
 
+VERSION = "0.2.0"
 SUPPORTED_PLATFORMS = ("wsl-ubuntu", "ubuntu", "macos")
 
 
@@ -662,8 +663,10 @@ def command_publish(projects: Sequence[Project], message: str) -> int:
 
 def build_parser(default_manifest: Path) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", action="version", version=f"AI Build Up {VERSION}")
     parser.add_argument("--manifest", type=Path, default=default_manifest, help="manifest path")
-    parser.add_argument("--platform", choices=("auto", *SUPPORTED_PLATFORMS), default="auto")
+    parser.add_argument("--platform", choices=("auto", *SUPPORTED_PLATFORMS), default="auto",
+                        help="target platform for project commands; skill maintenance uses the actual host")
     parser.add_argument("--profile", action="append", dest="profiles", help="select a profile; repeatable")
     parser.add_argument("--all-profiles", action="store_true", help="select all projects supported by this platform")
     subparsers = parser.add_subparsers(dest="command", required=True)

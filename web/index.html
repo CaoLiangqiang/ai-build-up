@@ -18,6 +18,7 @@
       </a>
       <div class="topbar-actions">
         <span class="connection-state"><i aria-hidden="true"></i>仅本机</span>
+        <a class="manual-link" href="/skills">技能管理</a>
         <a class="manual-link" href="/manual.html">使用手册 <span aria-hidden="true">↗</span></a>
       </div>
     </header>
@@ -40,13 +41,13 @@
           <strong id="selection-summary">尚未选择项目</strong>
         </div>
         <div class="signal-rail" role="toolbar" aria-label="项目操作">
-          <button type="button" class="rail-action aggregate-action" data-command="check-all"><strong>全面检查</strong><small>全部只读状态</small></button>
+          <button type="button" class="rail-action aggregate-action" data-command="check-all"><strong>全面检查</strong><small>含项目检查脚本</small></button>
           <button type="button" class="rail-action" data-command="doctor"><strong>环境检查</strong><small>doctor</small></button>
           <button type="button" class="rail-action" data-command="status"><strong>查看状态</strong><small>status</small></button>
           <button type="button" class="rail-action" data-command="plan"><strong>预览动作</strong><small>plan</small></button>
           <button type="button" class="rail-action write-action" data-command="apply"><strong>应用配置</strong><small>apply</small></button>
           <button type="button" class="rail-action write-action" data-command="update"><strong>更新源码</strong><small>update</small></button>
-          <button type="button" class="rail-action" data-command="verify"><strong>验证结果</strong><small>verify</small></button>
+          <button type="button" class="rail-action" data-command="verify" title="以当前用户身份运行所选项目的检查脚本"><strong>验证结果</strong><small>项目检查脚本</small></button>
         </div>
       </section>
 
