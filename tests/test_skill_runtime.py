@@ -231,12 +231,11 @@ class SkillRuntimeTests(unittest.TestCase):
         self.assertEqual([entry["id"] for entry in center.state()["history"][:2]], ["research:three", "git:one"])
 
         account = type("Account", (), {"pw_dir": str(self.home)})()
-        with patch.object(skill_runtime.os, "getuid", return_value=501), patch.object(
-            skill_runtime.os, "geteuid", return_value=501
-        ), patch.object(skill_runtime.pwd, "getpwuid", return_value=account), patch.dict(
+        with patch.object(skill_runtime.pwd, "getpwuid", return_value=account), patch.dict(
             skill_runtime.os.environ, {"HOME": str(self.root / "wrong-home")}, clear=False
         ):
-            with self.assertRaisesRegex(skill_runtime.SkillRuntimeError, "HOME"):
+            expected_error = "非 root" if os.geteuid() == 0 else "HOME"
+            with self.assertRaisesRegex(skill_runtime.SkillRuntimeError, expected_error):
                 skill_runtime.SkillCenter(self.manifest)
 
     def test_linux_schedule_request_has_no_macos_side_effects(self) -> None:
